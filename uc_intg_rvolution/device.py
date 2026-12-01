@@ -83,20 +83,23 @@ class RvolutionDevice(PollingDevice):
         return self._client
 
     # ------------------------------------------------------------- lifecycle
+    async def connect(self) -> bool:
+        async with self._connect_lock:
+            return await super().connect()
+
     async def establish_connection(self) -> None:
         """Verify reachability without disrupting the device.
 
         Never raises: an unreachable player reports OFF so the user can power it
         on (TV-off pattern). The poll loop keeps probing afterwards.
         """
-        async with self._connect_lock:
-            client = self._get_client()
-            if await client.is_reachable():
-                await self._refresh_state()
-            else:
-                self._reset_media()
-                self._state = "OFF"
-                _LOG.info("[%s] Not reachable at setup, reporting OFF", self.log_id)
+        client = self._get_client()
+        if await client.is_reachable():
+            await self._refresh_state()
+        else:
+            self._reset_media()
+            self._state = "OFF"
+            _LOG.info("[%s] Not reachable at setup, reporting OFF", self.log_id)
 
     async def poll_device(self) -> None:
         client = self._get_client()
@@ -114,8 +117,8 @@ class RvolutionDevice(PollingDevice):
             if self._client:
                 await self._client.close()
                 self._client = None
-        self._state = "OFF"
-        await super().disconnect()
+            self._state = "OFF"
+            await super().disconnect()
 
     # --------------------------------------------------------------- helpers
     def _reset_media(self) -> None:

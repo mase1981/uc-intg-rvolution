@@ -8,6 +8,7 @@ and on-screen UI pages.
 :license: MPL-2.0, see LICENSE for more details.
 """
 
+import asyncio
 import logging
 from typing import Any
 
@@ -59,8 +60,17 @@ class RvolutionRemote(RemoteEntity):
             elif cmd_id == remote.Commands.TOGGLE:
                 ok = await self._device.power_toggle()
             elif cmd_id == remote.Commands.SEND_CMD:
-                command = (params or {}).get("command", "")
-                ok = await self._device.send_command(command)
+                params = params or {}
+                commands = [params.get("command", "")] * max(1, int(params.get("repeat", 1) or 1))
+                ok = await self._send_all(commands, params)
+            elif cmd_id == remote.Commands.SEND_CMD_SEQUENCE:
+                params = params or {}
+                sequence = params.get("sequence", [])
+                if isinstance(sequence, str):
+                    sequence = sequence.split(",")
+                if not sequence:
+                    return StatusCodes.BAD_REQUEST
+                ok = await self._send_all([str(c).strip() for c in sequence], params)
             elif self._device.client and self._device.client.has_command(cmd_id):
                 ok = await self._device.send_command(cmd_id)
             else:
@@ -69,6 +79,15 @@ class RvolutionRemote(RemoteEntity):
         except Exception as err:  # pylint: disable=broad-except
             _LOG.error("[%s] Command '%s' error: %s", self.id, cmd_id, err)
             return StatusCodes.SERVER_ERROR
+
+    async def _send_all(self, commands: list[str], params: dict[str, Any]) -> bool:
+        delay = int(params.get("delay", 0) or 0) / 1000
+        for index, command in enumerate(commands):
+            if not await self._device.send_command(command):
+                return False
+            if delay and index < len(commands) - 1:
+                await asyncio.sleep(delay)
+        return True
 
     @staticmethod
     def _button_mapping() -> list:
